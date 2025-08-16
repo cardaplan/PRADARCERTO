@@ -1663,7 +1663,7 @@
             try {
                 debugLog('Loading CSV from:', url);
                 
-                const csvText = await loadCSVTextWithCache(addCacheBuster(url), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
+                const csvText = await loadCSVTextWithCache(addCacheBuster(getRealtimeBaseUrl(url)), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
                 debugLog('CSV loaded:', csvText.length, 'chars');
                 
                 const parsedData = parseCSV(csvText);
@@ -2106,8 +2106,6 @@
             } else if (footerPhoneElement) {
                 footerPhoneElement.style.display = 'none';
             }
-            
-
             
             // Update footer email
             const footerEmailElement = document.getElementById('footer-email');
@@ -2862,6 +2860,30 @@
             return `${url}${separator}rt=${encodeURIComponent(token)}&_=${Date.now()}`;
         }
         
+        // Endpoints rápidos do Google Sheets (export/gviz)
+        function getTabGidFromUrl(url) {
+            const m = url && url.match(/[?&]gid=(\d+)/);
+            return m ? m[1] : null;
+        }
+        function buildExportCsvUrl(sheetId, gid) {
+            return `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+        }
+        function buildGvizCsvUrl(sheetId, gid) {
+            return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&gid=${gid}`;
+        }
+        function getRealtimeBaseUrl(originalUrl) {
+            try {
+                if (typeof SHEET_ID !== 'undefined' && SHEET_ID) {
+                    const gid = getTabGidFromUrl(originalUrl);
+                    if (gid) {
+                        // Preferir export (resposta mais direta). gviz fica como fallback, se necessário no futuro
+                        return buildExportCsvUrl(SHEET_ID, gid);
+                    }
+                }
+            } catch (e) { /* noop */ }
+            return originalUrl;
+        }
+        
         // Novo: fetch uma vez sem cache (no-store) com token
         async function fetchCSVOnceNoCacheWithToken(url, token, attempt = 0) {
             const u = addCacheBusterWithToken(url, `${token}-try${attempt}`);
@@ -2892,7 +2914,7 @@
             const cacheBustedUrl = addCacheBuster(url);
             const fetchOptions = {
                 ...options,
-                cache: 'no-cache',
+                cache: 'no-store',
                 headers: {
                     'Cache-Control': 'no-cache, no-store, must-revalidate',
                     'Pragma': 'no-cache',
@@ -3064,7 +3086,7 @@
 
                 // Load configuration data first
                 infoLog('Loading configuration data...');
-                configData = await loadCSVData(CONFIG_CSV_URL);
+                configData = await loadCSVData(getRealtimeBaseUrl(CONFIG_CSV_URL));
                 appConfig = processConfigData(configData);
                 debugLog('Configuration loaded:', Object.keys(appConfig).length, 'sections');
                 
@@ -3082,19 +3104,19 @@
 
                 // Start remaining CSV fetches concurrently (preserve processing order below)
                 infoLog('Loading categories data...');
-                const categoriesPromise = loadCSVData(CATEGORIES_CSV_URL);
+                const categoriesPromise = loadCSVData(getRealtimeBaseUrl(CATEGORIES_CSV_URL));
 
                 infoLog('Loading menu items data...');
-                const menuItemsPromise = loadCSVData(MENU_CSV_URL);
+                const menuItemsPromise = loadCSVData(getRealtimeBaseUrl(MENU_CSV_URL));
 
                 infoLog('Loading hours data...');
-                const hoursPromise = loadCSVData(HOURS_CSV_URL);
+                const hoursPromise = loadCSVData(getRealtimeBaseUrl(HOURS_CSV_URL));
 
                 debugLog('🏠️ Loading neighborhoods data...');
-                const neighborhoodsPromise = loadCSVData(NEIGHBORHOODS_CSV_URL);
+                const neighborhoodsPromise = loadCSVData(getRealtimeBaseUrl(NEIGHBORHOODS_CSV_URL));
 
                 debugLog('🎟️ Loading coupons data...');
-                const couponsPromise = loadCSVData(COUPONS_CSV_URL);
+                const couponsPromise = loadCSVData(getRealtimeBaseUrl(COUPONS_CSV_URL));
 
                 // Await and process results in the original sequence
                 categoriesData = await categoriesPromise;
@@ -3173,7 +3195,6 @@
                     couponsData = []; // Fallback to empty array
                 }
                 updateProgress(85);
-
                 // Process and organize data
                 debugLog('Processing and organizing data...');
                 menuData = processMenuData(menuItems, categoriesData);
@@ -3304,12 +3325,12 @@
         async function fetchAllSheetsNoCache() {
             const token = `rt-${Date.now()}`;
             const [cfgText, catsText, itemsText, hrsText, neighText, coupsText] = await Promise.all([
-                fetchCSVStrongWithToken(CONFIG_CSV_URL, token),
-                fetchCSVStrongWithToken(CATEGORIES_CSV_URL, token),
-                fetchCSVStrongWithToken(MENU_CSV_URL, token),
-                fetchCSVStrongWithToken(HOURS_CSV_URL, token),
-                fetchCSVStrongWithToken(NEIGHBORHOODS_CSV_URL, token),
-                fetchCSVStrongWithToken(COUPONS_CSV_URL, token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(CONFIG_CSV_URL), token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(CATEGORIES_CSV_URL), token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(MENU_CSV_URL), token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(HOURS_CSV_URL), token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(NEIGHBORHOODS_CSV_URL), token),
+                fetchCSVStrongWithToken(getRealtimeBaseUrl(COUPONS_CSV_URL), token),
             ]);
             const cfg = parseCSV(cfgText || '');
             const cats = parseCSV(catsText || '');
@@ -3329,7 +3350,6 @@
             }
             return false;
         }
-        
         async function applyRealtimeUpdates() {
             try {
                 const { cfg, cats, items, hrs, neigh, coups } = await fetchAllSheetsNoCache();
@@ -3479,7 +3499,6 @@
                     // Padrão: [#|~Var:|Var:]Nome:tipo:opção1 valor/opção2 valor/... [limites]
                     // Novo padrão com limites: Nome:tipo:opções [min-max] ou [max]
                     const match = line.match(/^(#?)(?:(~)Var:\s*|Var:\s*)?([^:]+):(radio|checkbox):(.+?)(?:\s*\[(\d+)(?:-(\d+))?\])?$/);
-                    
                     if (match) {
                         const [, isRequired, isRemoval, name, type, optionsStr, minSelect, maxSelect] = match;
                         debugLog('✅ Match encontrado:', { 
@@ -3672,7 +3691,6 @@
         function getPlaceholderImage() {
             return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80' viewBox='0 0 120 80'%3E%3Crect width='120' height='80' fill='%23f8f9fa'/%3E%3Ctext x='60' y='45' text-anchor='middle' fill='%23adb5bd' font-family='Arial' font-size='12'%3E🍽️%3C/text%3E%3C/svg%3E";
         }
-
         // Render category navigation
         function renderCategoryNavigation() {
             const container = document.getElementById('category-nav');
@@ -3825,7 +3843,6 @@
             if (!container || !isDataLoaded) return;
             
             let html = '';
-
             // Sort categories by order and render
             const sortedCategories = categoriesData
                 .filter(cat => cat.status === 'Ativo')
@@ -4021,7 +4038,6 @@
                     `;
                 }
             }
-
             content.innerHTML = `
                 <div class="relative">
                     <img src="${processImageUrl(product.imagem)}" alt="${product.nome}" class="w-full h-64 object-cover rounded-t-2xl sm:rounded-t-2xl cursor-pointer hover:opacity-90 transition-opacity lazy-image" loading="lazy" onerror="errorLog('Erro ao carregar imagem do modal:', this.src, 'Produto:', '${product.nome}'); this.src='${getPlaceholderImage()}'" onload="this.classList.add('loaded'); debugLog('Imagem do modal carregada:', this.src)" onclick="openLightbox('${processImageUrl(product.imagem)}', '${product.nome}')" style="background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite;">
@@ -4529,7 +4545,6 @@
                 basePrice = 0; // Preço de consulta não tem valor numérico
             }
             const totalPrice = basePrice + variationPrice;
-            
             // Create variation key for grouping similar items (include notes in key if present)
             const variationKey = Object.keys(variations).sort().join('-');
             const basePriceKey = (priceType === 'multiple' && product.selectedBaseName) ? `-base-${product.selectedBaseName.replace(/[^a-zA-Z0-9]/g, '')}` : '';
@@ -5474,7 +5489,6 @@
                 clearFieldError(fieldId);
             });
         }
-
         // Previous step
         function prevStep(step) {
             showStep(step);
@@ -5626,7 +5640,6 @@
                 document.getElementById('cart-fab').style.display = 'flex';
             }
         }
-
         // Handle delivery type change
         function handleDeliveryTypeChange() {
             const selectedType = document.querySelector('input[name="delivery-type"]:checked')?.value;
@@ -6083,7 +6096,7 @@
                         if (typeof bairroSelectEnabled !== 'undefined' && bairroSelectEnabled) {
                             bairroWrapper.innerHTML = `<select id=\"neighborhood\" class=\"w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus-border-transparent\" onchange=\"updateAddressData(); clearFieldError('neighborhood'); buscarTaxaPorBairroRedundante(this.value, true);\"><option value=\"\">Selecione...</option></select>`;
                         } else {
-                            bairroWrapper.innerHTML = `<input type=\"text\" id=\"neighborhood\" class=\"w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus-ring-red-500 focus-border-transparent\" placeholder=\"Seu bairro\" autocomplete=\"off\" oninput=\"updateAddressData(); clearFieldError('neighborhood'); buscarTaxaPorBairroRedundante(this.value, true);\" onchange=\"updateContinueButton();\" onblur=\"updateContinueButton();\">`;
+                            bairroWrapper.innerHTML = `<input type=\"text\" id=\"neighborhood\" class=\"w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-red-500 focus-border-transparent\" placeholder=\"Seu bairro\" autocomplete=\"off\" oninput=\"updateAddressData(); clearFieldError('neighborhood'); buscarTaxaPorBairroRedundante(this.value, true);\" onchange=\"updateContinueButton();\" onblur=\"updateContinueButton();\">`;
                         }
                     }
                 }
@@ -6191,7 +6204,6 @@
                 errorLog('Erro ao preparar selects de endereço:', e);
             }
         }
-
         function preencherSelect(selectEl, options) {
             const firstOption = selectEl.querySelector('option');
             selectEl.innerHTML = '';
@@ -6382,7 +6394,6 @@
             
             debugLog('🧹 Variação limpa:', inputName, 'Índice:', variationIndex);
         }
-
         /**
          * Limpa seleção de preço base
          */
@@ -6578,7 +6589,6 @@
                 return price > 0 ? sum + (price * item.quantity) : sum;
             }, 0);
         }
-        
         // Atualizar total do pedido no Step 3 (checkout) - MODIFICADO PARA CUPONS
         function updateCheckoutOrderTotal() {
             const totalElement = document.getElementById('checkout-order-total');
@@ -6927,14 +6937,13 @@
                 return false;
             }
         }
-        
         /**
          * Verifica se está aberto em um horário específico
          */
         function checkIfOpenAtTime(dayOfWeek, timeInMinutes) {
             return new Promise(async (resolve) => {
                 try {
-                    const csvText = await loadCSVTextWithCache(addCacheBuster(HOURS_CSV_URL), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
+                    const csvText = await loadCSVTextWithCache(addCacheBuster(getRealtimeBaseUrl(HOURS_CSV_URL)), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
                     const lines = csvText.trim().split('\n');
                     
                     // Procurar pelo dia da semana (começando da linha 1, pois linha 0 é cabeçalho)
@@ -6991,7 +7000,7 @@
          */
         async function getNextOpenTime() {
             try {
-                const csvText = await loadCSVTextWithCache(addCacheBuster(HOURS_CSV_URL), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
+                const csvText = await loadCSVTextWithCache(addCacheBuster(getRealtimeBaseUrl(HOURS_CSV_URL)), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
                 const lines = csvText.trim().split('\n');
                 const currentTime = getCurrentDateInTimezone();
                 const currentDay = currentTime.getDay();
@@ -7101,7 +7110,6 @@
             debugLog('✅ Cupom válido dentro do período de validade');
             return true;
         }
-        
         // Parsear data do cupom considerando o timezone
         function parseCouponDate(dateStr, timezone) {
             if (!dateStr || dateStr === '-' || dateStr.trim() === '') {
@@ -7299,7 +7307,6 @@
                 clearBtn.classList.add('hidden');
             }
         }
-        
         // Limpar input e resetar cupom completamente
         function clearCouponInput() {
             const couponInput = document.getElementById('coupon-code');
@@ -7476,7 +7483,6 @@
                 debugLog('🧹 Campo de troco resetado completamente (input + label)');
             }
         }
-        
         /**
          * Manipula o toggle do switcher de troco
          */
@@ -7658,7 +7664,6 @@
                 errorLog('Erro ao atualizar orderData:', e);
             }
         }
-        
         // Configura atalhos de teclado
         function setupKeyboardShortcuts() {
             debugLog('🎹 Configurando atalhos de teclado...');
@@ -7814,7 +7819,6 @@
             const existingNotServedAlert = document.getElementById('neighborhood-not-served-alert');
             if (existingAlert) existingAlert.remove();
             if (existingNotServedAlert) existingNotServedAlert.remove();
-            
             // Controlar visibilidade do alerta original
             const originalAlert = document.getElementById('original-delivery-fee-alert');
             
@@ -11661,7 +11665,7 @@
                     lines = rows;
                 } else {
                     // Fallback forte no-cache caso não tenha em memória
-                    const csvText = await fetchCSVStrongWithToken(HOURS_CSV_URL, `hours-${Date.now()}`);
+                    const csvText = await fetchCSVStrongWithToken(getRealtimeBaseUrl(HOURS_CSV_URL), `hours-${Date.now()}`);
                     lines = csvText.trim().split('\n');
                 }
                 
@@ -11966,7 +11970,7 @@
             
             try {
                 // Fetch CSV data no-cache
-                const csvText = await loadCSVTextWithCache(addCacheBuster(HOURS_CSV_URL), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
+                const csvText = await loadCSVTextWithCache(addCacheBuster(getRealtimeBaseUrl(HOURS_CSV_URL)), 0, { forceRefresh: true, fetchOptions: { cache: 'no-store' } });
                 
                 debugLog('CSV loaded successfully:', csvText.substring(0, 200));
                 
@@ -12011,7 +12015,6 @@
                 const headers = headerLineIndex >= 0 ? lines[headerLineIndex].split(',') : [];
                 debugLog('📋 Cabeçalhos:', headers);
                 let html = '';
-                
                 // Process each day (starting from dataStartIndex)
                 debugLog('🔄 Processando dias a partir da linha:', dataStartIndex);
                 for (let i = dataStartIndex; i < lines.length; i++) {
