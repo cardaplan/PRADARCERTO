@@ -23,6 +23,14 @@
 
 //---LINKS DE DEMONSTRAÇÃO ABAIXO: TROQUE PELO SEUS LINKS
 
+/**
+ * ID da planilha principal (SHEET_ID) para endpoints rápidos (export/gviz).
+ * Ex.: '1AbCDefGhijkLmNoPqRsTuVwXyZ1234567890'
+ * Quando preenchido, o sistema buscará os dados pelos endpoints export/gviz
+ * evitando o atraso de "Publicar na Web".
+ */
+const SHEET_ID = '';
+
 // URL of the spreadsheet with menu items (tab: Items)
 const MENU_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRv5ZGHPgiuFO-buPBRZPisjccs58BOA1QgX5X8F6tEinI_-d2l5TPPhWwFXWBtx97w9b7-vtBzzKke/pub?gid=0&single=true&output=csv';
 
